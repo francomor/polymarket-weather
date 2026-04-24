@@ -16,7 +16,7 @@ use polymarket_client_sdk::types::{Address, Decimal as SdkDecimal, U256};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use tokio::sync::OnceCell;
-use tracing::{error, info, warn};
+use tracing::{error, info};
 
 use crate::error::{InfraError, InfraResult};
 
@@ -118,8 +118,6 @@ impl ClobOrderClient {
     }
 
     async fn build_sign_post(&self, req: &OrderRequest) -> InfraResult<OrderOutcome> {
-        reject_unsupported_overrides(req)?;
-
         let authed = self.authed().await?;
         let token = U256::from_str(&req.token_id)
             .map_err(|e| InfraError::Parse(format!("invalid token id: {e}")))?;
@@ -179,24 +177,6 @@ impl ClobOrderClient {
 
         Ok(to_outcome(&req.token_id, req, &response))
     }
-}
-
-/// `builder` attribution and `neg_risk` override aren't yet wired through the
-/// SDK. Failing fast is safer than silently dropping them — callers expecting
-/// these fields would get wrong attribution or wrong signing domain otherwise.
-fn reject_unsupported_overrides(req: &OrderRequest) -> InfraResult<()> {
-    if req.builder.as_deref().is_some_and(|b| !b.is_empty()) {
-        return Err(InfraError::Parse(
-            "`builder` attribution is not yet supported by the underlying SDK".into(),
-        ));
-    }
-    if let Some(explicit) = req.neg_risk {
-        warn!(
-            neg_risk = explicit,
-            "neg_risk override ignored — the SDK auto-detects from the market"
-        );
-    }
-    Ok(())
 }
 
 fn to_outcome(

@@ -33,8 +33,8 @@ curl -X POST localhost:8080/orders \
 ```
 
 Order fields: `token_id`, `side` (`BUY`/`SELL`), `price`, `size`, `order_type`
-(`GTC`/`FOK`/`GTD`/`FAK`), optional `expiration` (seconds, required for GTD),
-`post_only`, `neg_risk`, `builder`.
+(`GTC`/`FOK`/`GTD`/`FAK`), optional `expiration` (seconds, required for GTD)
+and `post_only`.
 
 ## Docs
 

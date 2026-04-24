@@ -27,9 +27,7 @@ POST /orders
       "size": "100",
       "order_type": "GTC" | "FOK" | "GTD" | "FAK",
       "expiration": 60,              // seconds, required for GTD
-      "neg_risk": true,              // override (see below)
-      "post_only": false,            // optional
-      "builder": "0x0000…"           // optional attribution
+      "post_only": false             // optional
     }
   ]
 }
@@ -83,21 +81,6 @@ One panicking task must not destroy the rest of a batch.
 
 Business failures (invalid token, malformed price, CLOB rejection) complete
 normally with `success: false` and a human-readable `error` — not panics.
-
-## `builder` attribution and `neg_risk` override
-
-- **`builder`.** The SDK's current `limit_order()` builder exposes no
-  `.builder(B256)` method. A non-empty `builder` on the request returns
-  `InfraError::Parse("builder attribution is not yet supported by the
-  underlying SDK")`. Silently dropping would look like success and lose
-  real revenue for the attributor.
-- **`neg_risk`.** The SDK auto-detects neg-risk from the market's
-  `condition_id`. An explicit override is warn-logged once per request but
-  not acted on. If the SDK picks the wrong domain for a specific market,
-  that's an SDK bug, not a layer to paper over here.
-
-Both fields stay in the DTO so the wire contract doesn't break when the SDK
-catches up — only the handler flips from rejecting/warning to forwarding.
 
 ## Rate limiting
 

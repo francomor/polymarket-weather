@@ -52,9 +52,6 @@ Each item names a specific file — the full rationale is in `doc/*.md`.
 - **`OrderFanout` preserves request order.** `Vec<Option<OrderOutcome>>`
   indexed by request position; panics produce a placeholder so response
   length always matches request length.
-- **`builder` is rejected, `neg_risk` override is warn-only.**
-  `reject_unsupported_overrides` in `clob_order_client.rs`. DTO fields stay
-  so the wire contract survives the SDK catching up.
 - **Secrets come from env only** (`PRIVATE_KEY`, `POLY_*`). Non-secret
   config layers on top of `config/default.toml`. `Settings::load()`.
 - **Tokio `JoinHandle`s are not retained.** Tasks are driven by the

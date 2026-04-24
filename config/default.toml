@@ -10,7 +10,7 @@ ws_shard_size = 50
 snapshot_concurrency = 10
 # 1h: margin over low-volume WS silence so meta:* doesn't expire mid-subscription.
 book_ttl_secs = 3600
-gamma_limit = 500
+gamma_limit = 3000
 clob_http_timeout_secs = 15
 
 order_api_bind = "0.0.0.0:8080"

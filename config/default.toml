@@ -8,7 +8,8 @@ discovery_interval_secs = 300
 ws_shard_size = 50
 # Max parallel REST /book prefetches per discovery cycle.
 snapshot_concurrency = 10
-book_ttl_secs = 600
+# 1h: margin over low-volume WS silence so meta:* doesn't expire mid-subscription.
+book_ttl_secs = 3600
 gamma_limit = 500
 clob_http_timeout_secs = 15
 

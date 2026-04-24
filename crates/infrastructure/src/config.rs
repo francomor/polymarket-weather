@@ -82,7 +82,7 @@ fn default_snapshot_concurrency() -> usize {
     10
 }
 fn default_book_ttl() -> u64 {
-    600
+    3600
 }
 fn default_gamma_limit() -> u32 {
     500

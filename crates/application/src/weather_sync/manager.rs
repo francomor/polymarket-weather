@@ -21,12 +21,34 @@ use super::shard_pool::ShardPool;
 const SNAPSHOT_CONCURRENCY: usize = 10;
 
 /// Per-asset context needed to interpret incoming WS events.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct MarketMeta {
     pub condition_id: String,
     pub outcome: String,
     pub neg_risk: bool,
     pub tick_size: Decimal,
+}
+
+/// Splits a desired subscription set against the currently-subscribed one.
+///
+/// `added` contains the entries of `wanted` whose id is not in `currently`
+/// (new subscriptions to open), `removed` contains the ids in `currently`
+/// that no longer appear in `wanted` (subscriptions to close).
+fn compute_subscription_diff(
+    wanted: Vec<(String, MarketMeta)>,
+    currently: &HashSet<String>,
+) -> (Vec<(String, MarketMeta)>, Vec<String>) {
+    let wanted_ids: HashSet<&str> = wanted.iter().map(|(id, _)| id.as_str()).collect();
+    let removed: Vec<String> = currently
+        .iter()
+        .filter(|id| !wanted_ids.contains(id.as_str()))
+        .cloned()
+        .collect();
+    let added: Vec<(String, MarketMeta)> = wanted
+        .into_iter()
+        .filter(|(id, _)| !currently.contains(id))
+        .collect();
+    (added, removed)
 }
 
 pub struct WeatherSyncManager {
@@ -123,20 +145,7 @@ impl SyncCycle {
         );
 
         let currently = self.pool.subscribed_ids();
-        let added: Vec<(String, MarketMeta)> = wanted
-            .into_iter()
-            .filter(|(id, _)| !currently.contains(id))
-            .collect();
-        let wanted_ids: HashSet<&str> = currently
-            .iter()
-            .map(String::as_str)
-            .chain(added.iter().map(|(id, _)| id.as_str()))
-            .collect();
-        let removed: Vec<String> = currently
-            .iter()
-            .filter(|id| !wanted_ids.contains(id.as_str()))
-            .cloned()
-            .collect();
+        let (added, removed) = compute_subscription_diff(wanted, &currently);
 
         // Register added assets in the index BEFORE subscribing so the WS
         // consumer has context when events arrive.
@@ -190,5 +199,81 @@ impl SyncCycle {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn meta(outcome: &str) -> MarketMeta {
+        MarketMeta {
+            condition_id: "cond1".into(),
+            outcome: outcome.into(),
+            neg_risk: false,
+            tick_size: dec!(0.01),
+        }
+    }
+
+    fn currently(ids: &[&str]) -> HashSet<String> {
+        ids.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn diff_empty_inputs() {
+        let (added, removed) = compute_subscription_diff(vec![], &HashSet::new());
+        assert!(added.is_empty());
+        assert!(removed.is_empty());
+    }
+
+    #[test]
+    fn diff_all_new() {
+        let wanted = vec![
+            ("a".to_string(), meta("Yes")),
+            ("b".to_string(), meta("No")),
+        ];
+        let (added, removed) = compute_subscription_diff(wanted.clone(), &HashSet::new());
+        assert_eq!(added, wanted);
+        assert!(removed.is_empty());
+    }
+
+    #[test]
+    fn diff_all_removed() {
+        // Regression for the original bug: with an empty `wanted`, every id in
+        // `currently` must land in `removed`. The previous implementation kept
+        // `removed` always empty.
+        let (added, removed) = compute_subscription_diff(vec![], &currently(&["a", "b"]));
+        assert!(added.is_empty());
+        let removed: HashSet<String> = removed.into_iter().collect();
+        assert_eq!(removed, currently(&["a", "b"]));
+    }
+
+    #[test]
+    fn diff_partial_overlap() {
+        let wanted = vec![
+            ("a".to_string(), meta("Yes")),
+            ("c".to_string(), meta("Yes")),
+        ];
+        let (added, removed) = compute_subscription_diff(wanted, &currently(&["a", "b"]));
+        assert_eq!(added, vec![("c".to_string(), meta("Yes"))]);
+        assert_eq!(removed, vec!["b".to_string()]);
+    }
+
+    #[test]
+    fn diff_identical() {
+        let wanted = vec![
+            ("a".to_string(), meta("Yes")),
+            ("b".to_string(), meta("No")),
+        ];
+        let (added, removed) = compute_subscription_diff(wanted, &currently(&["a", "b"]));
+        assert!(added.is_empty());
+        assert!(removed.is_empty());
+    }
+
+    #[test]
+    fn diff_preserves_meta() {
+        let wanted = vec![("a".to_string(), meta("Yes"))];
+        let (added, _) = compute_subscription_diff(wanted, &HashSet::new());
+        assert_eq!(added, vec![("a".to_string(), meta("Yes"))]);
     }
 }

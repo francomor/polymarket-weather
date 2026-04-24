@@ -32,6 +32,8 @@ pub struct Settings {
     pub book_ttl_secs: u64,
     #[serde(default = "default_gamma_limit")]
     pub gamma_limit: u32,
+    #[serde(default = "default_clob_http_timeout")]
+    pub clob_http_timeout_secs: u64,
 
     // ── Order API ────────────────────────────────────────────────────
     #[serde(default = "default_order_api_bind")]
@@ -84,6 +86,9 @@ fn default_book_ttl() -> u64 {
 }
 fn default_gamma_limit() -> u32 {
     500
+}
+fn default_clob_http_timeout() -> u64 {
+    15
 }
 fn default_order_api_bind() -> String {
     "0.0.0.0:8080".to_string()

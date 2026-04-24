@@ -34,7 +34,10 @@ async fn main() -> anyhow::Result<()> {
         settings.gamma_api_url.clone(),
         settings.gamma_limit,
     )?);
-    let books = Arc::new(ClobBookClient::new(settings.clob_http_url.clone())?);
+    let books = Arc::new(ClobBookClient::new(
+        settings.clob_http_url.clone(),
+        settings.clob_http_timeout_secs,
+    )?);
     let ws = Arc::new(MarketWsClient::new(settings.clob_ws_url.clone()));
     let repo = BookRepository::connect(&settings.redis_url, settings.book_ttl_secs).await?;
 

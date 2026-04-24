@@ -23,9 +23,9 @@ pub struct SnapshotContext<'a> {
 }
 
 impl ClobBookClient {
-    pub fn new(base_url: impl Into<String>) -> InfraResult<Self> {
+    pub fn new(base_url: impl Into<String>, timeout_secs: u64) -> InfraResult<Self> {
         let http = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(15))
+            .timeout(std::time::Duration::from_secs(timeout_secs))
             .build()?;
         Ok(Self {
             http,

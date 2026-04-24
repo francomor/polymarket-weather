@@ -26,12 +26,16 @@ POST /orders
       "price": "0.54",
       "size": "100",
       "order_type": "GTC" | "FOK" | "GTD" | "FAK",
-      "expiration": 60,              // seconds, required for GTD
+      "expiration": 60,              // seconds, required for GTD, min 60 (CLOB buffer)
       "post_only": false             // optional
     }
   ]
 }
 ```
+
+GTD orders must set `expiration >= 60` (seconds from now). The CLOB
+enforces a 60-second security buffer; the router rejects the whole
+batch with `400` if any order violates this.
 
 The response preserves **request order** — three orders in, three results
 out at the same indices. Clients correlate by position, not by token_id.

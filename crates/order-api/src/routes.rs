@@ -6,10 +6,13 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Json as JsonResponse};
 use axum::Json;
+use domain::enums::OrderType;
 use domain::value_objects::{OrderOutcome, OrderRequest};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
+
+const GTD_MIN_EXPIRATION_SECS: u64 = 60;
 
 pub async fn health() -> &'static str {
     "ok"
@@ -28,6 +31,23 @@ pub struct SubmitResponse {
     pub results: Vec<OrderOutcome>,
 }
 
+fn validate_orders(orders: &[OrderRequest]) -> Result<(), String> {
+    for (idx, order) in orders.iter().enumerate() {
+        if matches!(order.order_type, OrderType::Gtd) {
+            match order.expiration {
+                None => return Err(format!("order[{idx}]: GTD requires `expiration` (seconds)")),
+                Some(secs) if secs < GTD_MIN_EXPIRATION_SECS => {
+                    return Err(format!(
+                        "order[{idx}]: GTD `expiration` must be >= {GTD_MIN_EXPIRATION_SECS}s (got {secs}s); the CLOB enforces a 60-second security buffer"
+                    ));
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
 pub async fn submit_orders(
     State(state): State<Arc<AppState>>,
     Json(body): Json<SubmitRequest>,
@@ -38,6 +58,14 @@ pub async fn submit_orders(
             JsonResponse(serde_json::json!({
                 "error": "`orders` must not be empty"
             })),
+        )
+            .into_response();
+    }
+
+    if let Err(msg) = validate_orders(&body.orders) {
+        return (
+            StatusCode::BAD_REQUEST,
+            JsonResponse(serde_json::json!({ "error": msg })),
         )
             .into_response();
     }

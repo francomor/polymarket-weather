@@ -150,8 +150,7 @@ impl ClobOrderClient {
             let seconds = req
                 .expiration
                 .ok_or_else(|| InfraError::Parse("GTD requires `expiration` (seconds)".into()))?;
-            // CLOB enforces a 60-second security buffer on GTD expirations.
-            let expiration = Utc::now() + ChronoDuration::seconds(60 + seconds as i64);
+            let expiration = Utc::now() + ChronoDuration::seconds(seconds as i64);
             builder = builder.expiration(expiration);
         }
         if let Some(true) = req.post_only {

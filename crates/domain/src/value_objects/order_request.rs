@@ -15,7 +15,8 @@ pub struct OrderRequest {
     pub order_type: OrderType,
 
     /// Required for [`OrderType::Gtd`]: seconds from now until expiration.
-    /// The CLOB also adds a 60-second security buffer on top.
+    /// Must be `>= 60` — the CLOB rejects GTD orders with less than a
+    /// 60-second security buffer. The order-api router enforces this.
     #[serde(default)]
     pub expiration: Option<u64>,
 

@@ -50,9 +50,9 @@ Each item names a specific file — the full rationale is in `doc/*.md`.
   the static meta. There is no in-memory cache of these fields to keep in
   sync.
 - **The Redis delta path does not sort.** `book_repo::apply_price_change`
-  writes one price-keyed hash field (`bid:{price}` / `ask:{price}`). Only
-  `load_snapshot` sorts, on read. Schema lives in
-  `crates/infrastructure/src/redis_store/keys.rs`.
+  writes one price-keyed hash field (`bid:{price}` / `ask:{price}`). Sorting
+  is the reader's responsibility — see `src_py/` for the reference consumer.
+  Schema lives in `crates/infrastructure/src/redis_store/keys.rs`.
 - **WebSocket is sharded (~50 assets per connection), not per-asset.**
   `ShardPool` mutates subscriptions over mpsc and reconnects with the
   *current* asset set.

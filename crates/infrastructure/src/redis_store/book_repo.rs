@@ -1,18 +1,14 @@
 //! Redis book repository — the only place that knows Redis exists.
 
-use std::collections::HashMap;
-
 use domain::enums::Side;
 use domain::value_objects::{OrderBookLevel, OrderBookSnapshot};
-use redis::AsyncCommands;
 use rust_decimal::Decimal;
 
 use crate::error::InfraResult;
 
 use super::keys::{
-    field_ask, field_bid, key_active_set, key_book, parse_side_price_field, side_field, FieldKind,
-    META_HASH, META_LAST_PRICE, META_MARKET, META_NEG_RISK, META_OUTCOME, META_TICK_SIZE,
-    META_TIMESTAMP,
+    field_ask, field_bid, key_active_set, key_book, side_field, META_HASH, META_LAST_PRICE,
+    META_MARKET, META_NEG_RISK, META_OUTCOME, META_TICK_SIZE, META_TIMESTAMP,
 };
 
 #[derive(Clone)]
@@ -233,21 +229,6 @@ impl BookRepository {
         Ok(())
     }
 
-    pub async fn active_assets(&self) -> InfraResult<Vec<String>> {
-        let members: Vec<String> = self.conn.clone().smembers(key_active_set()).await?;
-        Ok(members)
-    }
-
-    /// Reconstruct the full snapshot from the hash. Returns `None` if missing.
-    pub async fn load_snapshot(&self, asset_id: &str) -> InfraResult<Option<OrderBookSnapshot>> {
-        let key = key_book(asset_id);
-        let map: HashMap<String, String> = self.conn.clone().hgetall(&key).await?;
-        if map.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(snapshot_from_hash(asset_id, &map)))
-    }
-
     // ── private helpers ─────────────────────────────────────────────
 
     async fn set_meta_fields(&self, asset_id: &str, fields: &[(&str, String)]) -> InfraResult<()> {
@@ -266,46 +247,5 @@ impl BookRepository {
         }
         hset.ignore();
         pipe.cmd("EXPIRE").arg(key).arg(self.ttl_secs).ignore();
-    }
-}
-
-fn snapshot_from_hash(asset_id: &str, map: &HashMap<String, String>) -> OrderBookSnapshot {
-    let mut bids: Vec<OrderBookLevel> = Vec::new();
-    let mut asks: Vec<OrderBookLevel> = Vec::new();
-
-    for (field, value) in map {
-        match parse_side_price_field(field) {
-            FieldKind::Bid(price) => {
-                if let Ok(size) = value.parse::<Decimal>() {
-                    bids.push(OrderBookLevel { price, size });
-                }
-            }
-            FieldKind::Ask(price) => {
-                if let Ok(size) = value.parse::<Decimal>() {
-                    asks.push(OrderBookLevel { price, size });
-                }
-            }
-            _ => {}
-        }
-    }
-
-    bids.sort_by_key(|b| std::cmp::Reverse(b.price));
-    asks.sort_by_key(|a| a.price);
-
-    let parse_dec = |k: &str| map.get(k).and_then(|s| s.parse::<Decimal>().ok());
-    let parse_bool = |k: &str| map.get(k).map(|s| s == "true").unwrap_or(false);
-    let parse_i64 = |k: &str| map.get(k).and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
-
-    OrderBookSnapshot {
-        asset_id: asset_id.to_string(),
-        condition_id: map.get(META_MARKET).cloned().unwrap_or_default(),
-        outcome: map.get(META_OUTCOME).cloned().unwrap_or_default(),
-        neg_risk: parse_bool(META_NEG_RISK),
-        bids,
-        asks,
-        tick_size: parse_dec(META_TICK_SIZE).unwrap_or_else(|| rust_decimal_macros::dec!(0.01)),
-        last_price: parse_dec(META_LAST_PRICE),
-        hash: map.get(META_HASH).cloned(),
-        timestamp_ms: parse_i64(META_TIMESTAMP),
     }
 }

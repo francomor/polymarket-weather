@@ -4,7 +4,8 @@ Ejemplo concreto de cómo quedan las claves y hashes en Redis para dos markets
 con tres outcomes (assets) cada uno, y 3–4 niveles de bid/ask por asset.
 
 El schema vive en `crates/infrastructure/src/redis_store/keys.rs`; los
-escritores/lectores viven en `crates/infrastructure/src/redis_store/book_repo.rs`.
+escritores viven en `crates/infrastructure/src/redis_store/book_repo.rs`.
+El consumer de referencia (lectura) vive en `src_py/`.
 
 ## Markets del ejemplo
 
@@ -147,22 +148,22 @@ HSET pm:book:v1:71321 bid:0.21 300
 Si el size llega en `0`, se usa `HDEL` para borrar el field. No se re-ordena
 nada, no se lee nada antes — es un write atómico y O(1).
 
-Ver invariante en `CLAUDE.md`: *"The Redis delta path does not sort.
-`book_repo::apply_price_change` writes one price-keyed hash field. Only
-`load_snapshot` sorts, on read."*
+Ver invariante en `CLAUDE.md`: *"Writes store price-keyed fields unsorted;
+sorting is the reader's responsibility."*
 
 ## Read path (sí ordena)
 
-`load_snapshot(asset_id)` hace `HGETALL pm:book:v1:{asset_id}` y clasifica
-cada field con `parse_side_price_field`:
+La lectura vive fuera de Rust — ver [`src_py/`](../src_py/README.md) como
+consumer de referencia. El contrato:
 
-- `bid:X` → nivel de bid
-- `ask:X` → nivel de ask
-- `meta:X` → metadata
-
-Los niveles se ordenan en memoria antes de devolver el `OrderBook`:
-bids descendente (mejor oferta de compra arriba), asks ascendente (mejor
-oferta de venta arriba).
+1. Enumerar assets activos con `SMEMBERS pm:book:v1:active`.
+2. Para cada asset, `HGETALL pm:book:v1:{asset_id}` y clasificar cada field
+   por prefijo:
+   - `bid:X` → nivel de bid
+   - `ask:X` → nivel de ask
+   - `meta:X` → metadata
+3. Ordenar en memoria: bids descendente (mejor oferta de compra arriba),
+   asks ascendente (mejor oferta de venta arriba).
 
 ## Notas
 

@@ -129,8 +129,9 @@ books self-evict; consumers should treat a missing key as "market is outside
 the window" and a key with a stale `meta:timestamp` as "collector is behind".
 
 Levels are stored in price-keyed fields, so the delta path does not sort.
-`load_snapshot` materialises a sorted `OrderBookSnapshot` (bids descending,
-asks ascending) — the only place a sort needs to happen.
+Sorting is a reader concern — the collector writes unsorted; consumers (see
+`src_py/` for the reference implementation) materialise bids descending and
+asks ascending when they need a sorted view.
 
 ### Shapes considered and rejected
 

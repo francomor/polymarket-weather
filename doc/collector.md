@@ -103,6 +103,14 @@ Reconnect uses exponential backoff capped at 30 seconds and resubscribes with
 the *current* asset set. Every successful reconnect emits
 `WsEvent::Reconnected` to the consumer.
 
+The subscription intentionally does **not** set `custom_feature_enabled`, so
+the server never emits `best_bid_ask`, `new_market`, or `market_resolved`
+frames to us. `best_bid_ask` is derivable from `Book` + `price_change`;
+market discovery is Gamma-driven (`/events?tag_slug=weather`), not WS-driven,
+so `new_market` is irrelevant; and `market_resolved` does not affect the
+Redis book hash. If a future consumer needs any of these, opt in via the
+subscribe payload and add the variants to `WsEventFrame`.
+
 ## Redis layout
 
 Biased for write speed under deltas: **one Redis Hash per asset** with

@@ -36,9 +36,19 @@ Dependencies flow downward only. `domain` never imports `infrastructure`;
 
 Each item names a specific file — the full rationale is in `doc/*.md`.
 
-- **Insert into the market index *before* subscribing on the WebSocket.**
+- **Insert the asset_id into the index *before* subscribing on the WebSocket.**
   `SyncCycle::run_once` in `crates/application/src/weather_sync/manager.rs`.
-  Subscribing first races the first incoming frame.
+  The index is a `DashSet<String>` of subscribed asset_ids — pure membership,
+  no metadata. Subscribing first would race the first incoming frame past the
+  acceptance check in `apply.rs`.
+- **Book metadata lives only in Redis.** `tick_size`, `condition_id`,
+  `outcome`, `neg_risk` are written by `upsert_snapshot` (REST prefetch
+  initialization) or by targeted setters (`apply_tick_size_change`,
+  `apply_last_trade`). The WS `Book`-frame path uses
+  `book_repo::replace_book_levels`, which replaces only `bid:*`/`ask:*`
+  fields and touches `meta:timestamp` / `meta:hash` — it **never** rewrites
+  the static meta. There is no in-memory cache of these fields to keep in
+  sync.
 - **The Redis delta path does not sort.** `book_repo::apply_price_change`
   writes one price-keyed hash field (`bid:{price}` / `ask:{price}`). Only
   `load_snapshot` sorts, on read. Schema lives in

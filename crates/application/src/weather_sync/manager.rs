@@ -4,13 +4,11 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use dashmap::DashMap;
+use dashmap::DashSet;
 use futures::stream::{self, StreamExt};
 use infrastructure::external::clob_book_client::SnapshotContext;
 use infrastructure::external::{ClobBookClient, GammaClient, MarketWsClient};
 use infrastructure::redis_store::BookRepository;
-use rust_decimal::Decimal;
-use rust_decimal_macros::dec;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
@@ -18,13 +16,17 @@ use crate::error::AppResult;
 
 use super::shard_pool::ShardPool;
 
-/// Per-asset context needed to interpret incoming WS events.
+/// Per-asset binding used *only* during discovery to drive the REST prefetch.
+///
+/// Does not live in the shared index. The only fact the WS path needs about
+/// a subscribed asset is "is it subscribed?" — so the index is a
+/// [`DashSet<String>`] of asset ids, and everything tick/condition/outcome
+/// related lives in Redis (the single source of truth for book metadata).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct MarketMeta {
-    pub condition_id: String,
-    pub outcome: String,
-    pub neg_risk: bool,
-    pub tick_size: Decimal,
+struct MarketBinding {
+    condition_id: String,
+    outcome: String,
+    neg_risk: bool,
 }
 
 /// Splits a desired subscription set against the currently-subscribed one.
@@ -33,16 +35,16 @@ pub(super) struct MarketMeta {
 /// (new subscriptions to open), `removed` contains the ids in `currently`
 /// that no longer appear in `wanted` (subscriptions to close).
 fn compute_subscription_diff(
-    wanted: Vec<(String, MarketMeta)>,
+    wanted: Vec<(String, MarketBinding)>,
     currently: &HashSet<String>,
-) -> (Vec<(String, MarketMeta)>, Vec<String>) {
+) -> (Vec<(String, MarketBinding)>, Vec<String>) {
     let wanted_ids: HashSet<&str> = wanted.iter().map(|(id, _)| id.as_str()).collect();
     let removed: Vec<String> = currently
         .iter()
         .filter(|id| !wanted_ids.contains(id.as_str()))
         .cloned()
         .collect();
-    let added: Vec<(String, MarketMeta)> = wanted
+    let added: Vec<(String, MarketBinding)> = wanted
         .into_iter()
         .filter(|(id, _)| !currently.contains(id))
         .collect();
@@ -82,7 +84,7 @@ impl WeatherSyncManager {
 
     /// Drive the discovery + sync loop until `shutdown` fires.
     pub async fn run(self, shutdown: CancellationToken) -> AppResult<()> {
-        let index = Arc::new(DashMap::new());
+        let index = Arc::new(DashSet::new());
         let mut ctx = SyncCycle {
             gamma: self.gamma,
             books: self.books,
@@ -115,7 +117,7 @@ struct SyncCycle {
     gamma: Arc<GammaClient>,
     books: Arc<ClobBookClient>,
     repo: BookRepository,
-    index: Arc<DashMap<String, MarketMeta>>,
+    index: Arc<DashSet<String>>,
     pool: ShardPool,
     snapshot_concurrency: usize,
 }
@@ -125,17 +127,16 @@ impl SyncCycle {
         let (start, end) = shared::today_and_tomorrow_window();
         let markets = self.gamma.list_weather_markets(start, end).await?;
 
-        let mut wanted: Vec<(String, MarketMeta)> =
+        let mut wanted: Vec<(String, MarketBinding)> =
             Vec::with_capacity(markets.iter().map(|m| m.tokens.len()).sum());
         for market in &markets {
             for token in &market.tokens {
                 wanted.push((
                     token.token_id.clone(),
-                    MarketMeta {
+                    MarketBinding {
                         condition_id: market.condition_id.clone(),
                         outcome: token.outcome.clone(),
                         neg_risk: market.neg_risk,
-                        tick_size: dec!(0.01),
                     },
                 ));
             }
@@ -150,27 +151,23 @@ impl SyncCycle {
         let currently = self.pool.subscribed_ids();
         let (added, removed) = compute_subscription_diff(wanted, &currently);
 
-        // Register added assets in the index BEFORE subscribing so the WS
-        // consumer has context when events arrive.
-        for (id, meta) in &added {
-            self.index.insert(id.clone(), meta.clone());
-        }
-
-        // Prefetch REST snapshots concurrently — the subsequent WS `initial_dump`
-        // book event will overwrite with the latest state.
+        // Prefetch REST snapshots concurrently. `upsert_snapshot` writes the
+        // full hash to Redis (levels + meta incl. tick_size). The WS path uses
+        // `replace_book_levels`, which preserves meta, so tick_size stays
+        // correct end-to-end without any in-memory caching.
         let timestamp_ms = shared::unix_now_ms();
         let books = self.books.clone();
         let repo = self.repo.clone();
-        stream::iter(added.iter().map(|(id, meta)| {
+        stream::iter(added.iter().map(|(id, binding)| {
             let books = books.clone();
             let repo = repo.clone();
             let id = id.clone();
-            let meta = meta.clone();
+            let binding = binding.clone();
             async move {
                 let ctx = SnapshotContext {
-                    condition_id: &meta.condition_id,
-                    outcome: &meta.outcome,
-                    neg_risk: meta.neg_risk,
+                    condition_id: &binding.condition_id,
+                    outcome: &binding.outcome,
+                    neg_risk: binding.neg_risk,
                 };
                 match books.get_book(&id, ctx, timestamp_ms).await {
                     Ok(Some(snapshot)) => {
@@ -187,8 +184,14 @@ impl SyncCycle {
         .for_each(|_| async {})
         .await;
 
+        // Register added assets in the index BEFORE subscribing so the WS
+        // consumer has acceptance context when frames arrive.
         if !added.is_empty() {
-            let ids: Vec<String> = added.into_iter().map(|(id, _)| id).collect();
+            let mut ids = Vec::with_capacity(added.len());
+            for (id, _binding) in added {
+                self.index.insert(id.clone());
+                ids.push(id);
+            }
             self.pool.subscribe_many(ids).await;
         }
         if !removed.is_empty() {
@@ -209,12 +212,11 @@ impl SyncCycle {
 mod tests {
     use super::*;
 
-    fn meta(outcome: &str) -> MarketMeta {
-        MarketMeta {
+    fn binding(outcome: &str) -> MarketBinding {
+        MarketBinding {
             condition_id: "cond1".into(),
             outcome: outcome.into(),
             neg_risk: false,
-            tick_size: dec!(0.01),
         }
     }
 
@@ -232,8 +234,8 @@ mod tests {
     #[test]
     fn diff_all_new() {
         let wanted = vec![
-            ("a".to_string(), meta("Yes")),
-            ("b".to_string(), meta("No")),
+            ("a".to_string(), binding("Yes")),
+            ("b".to_string(), binding("No")),
         ];
         let (added, removed) = compute_subscription_diff(wanted.clone(), &HashSet::new());
         assert_eq!(added, wanted);
@@ -254,19 +256,19 @@ mod tests {
     #[test]
     fn diff_partial_overlap() {
         let wanted = vec![
-            ("a".to_string(), meta("Yes")),
-            ("c".to_string(), meta("Yes")),
+            ("a".to_string(), binding("Yes")),
+            ("c".to_string(), binding("Yes")),
         ];
         let (added, removed) = compute_subscription_diff(wanted, &currently(&["a", "b"]));
-        assert_eq!(added, vec![("c".to_string(), meta("Yes"))]);
+        assert_eq!(added, vec![("c".to_string(), binding("Yes"))]);
         assert_eq!(removed, vec!["b".to_string()]);
     }
 
     #[test]
     fn diff_identical() {
         let wanted = vec![
-            ("a".to_string(), meta("Yes")),
-            ("b".to_string(), meta("No")),
+            ("a".to_string(), binding("Yes")),
+            ("b".to_string(), binding("No")),
         ];
         let (added, removed) = compute_subscription_diff(wanted, &currently(&["a", "b"]));
         assert!(added.is_empty());
@@ -274,9 +276,9 @@ mod tests {
     }
 
     #[test]
-    fn diff_preserves_meta() {
-        let wanted = vec![("a".to_string(), meta("Yes"))];
+    fn diff_preserves_binding() {
+        let wanted = vec![("a".to_string(), binding("Yes"))];
         let (added, _) = compute_subscription_diff(wanted, &HashSet::new());
-        assert_eq!(added, vec![("a".to_string(), meta("Yes"))]);
+        assert_eq!(added, vec![("a".to_string(), binding("Yes"))]);
     }
 }

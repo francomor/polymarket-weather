@@ -172,7 +172,12 @@ oferta de venta arriba).
   `field_name_normalization`.
 - **`meta:tick_size`**: explica la granularidad de los precios del market.
   Con tick `0.01` todos los niveles están en centésimas; si cambiara a
-  `0.001` aparecerían precios como `bid:0.541`.
+  `0.001` aparecerían precios como `bid:0.541`. **Redis es la única fuente
+  de verdad** del tick: se escribe una vez por discovery desde el `/book`
+  de CLOB (`upsert_snapshot`) y se actualiza sólo vía
+  `WsEvent::TickSizeChange` → `apply_tick_size_change`. Los full-book
+  frames del WebSocket usan `replace_book_levels`, que **no toca**
+  `meta:tick_size`.
 - **`meta:neg_risk`**: flag informativo que el `order-api` usa al enrutar
   órdenes (markets negative-risk tienen lógica propia de settlement).
 - **Prefijo versionado (`pm:book:v1:`)**: si hace falta romper compatibilidad

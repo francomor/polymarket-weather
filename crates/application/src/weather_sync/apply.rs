@@ -1,52 +1,50 @@
 //! Dispatch parsed [`WsEvent`]s to the Redis book repository.
 //!
-//! Runs as a per-shard consumer task. The global market index supplies the
-//! condition_id / outcome / neg_risk that aren't present on every WS frame.
+//! Runs as a per-shard consumer task. The shared `index` is a set of
+//! subscribed asset_ids — pure membership, no metadata. Everything
+//! tick/condition/outcome related is sourced either from the REST `/book`
+//! snapshot (written once by the manager on discovery) or from subsequent WS
+//! `tick_size_change` frames, and lives in Redis. The WS `Book` handler uses
+//! [`BookRepository::replace_book_levels`] which preserves `meta:*` fields,
+//! so there is no in-memory cache to keep in sync.
 
 use std::sync::Arc;
 
-use dashmap::DashMap;
+use dashmap::DashSet;
 use domain::enums::Side;
-use domain::value_objects::OrderBookSnapshot;
 use infrastructure::external::{PriceChangeInner, WsEvent};
 use infrastructure::redis_store::BookRepository;
 use rust_decimal::Decimal;
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
 
-use super::manager::MarketMeta;
-
 pub(super) async fn consume_shard(
     shard_id: usize,
     mut events: mpsc::Receiver<WsEvent>,
     repo: BookRepository,
-    index: Arc<DashMap<String, MarketMeta>>,
+    index: Arc<DashSet<String>>,
 ) {
     while let Some(event) = events.recv().await {
         match event {
             WsEvent::Book(frame) => {
-                let Some(meta) = index.get(&frame.asset_id).map(|r| r.value().clone()) else {
+                if !index.contains(&frame.asset_id) {
                     debug!(asset_id = %frame.asset_id, shard = shard_id, "book for unknown asset — skipped");
                     continue;
-                };
+                }
 
-                // No sort: `upsert_snapshot` stores levels by price-keyed hash
-                // fields; order is re-established on read in `load_snapshot`.
-                let snapshot = OrderBookSnapshot {
-                    asset_id: frame.asset_id.clone(),
-                    condition_id: meta.condition_id,
-                    outcome: meta.outcome,
-                    neg_risk: meta.neg_risk,
-                    bids: frame.parsed_bids(),
-                    asks: frame.parsed_asks(),
-                    tick_size: meta.tick_size,
-                    last_price: None,
-                    hash: frame.hash.clone(),
-                    timestamp_ms: frame.timestamp_ms(),
-                };
-
-                if let Err(e) = repo.upsert_snapshot(&snapshot).await {
-                    warn!(error = %e, asset_id = %frame.asset_id, "book upsert failed");
+                let bids = frame.parsed_bids();
+                let asks = frame.parsed_asks();
+                if let Err(e) = repo
+                    .replace_book_levels(
+                        &frame.asset_id,
+                        &bids,
+                        &asks,
+                        frame.hash.as_deref(),
+                        frame.timestamp_ms(),
+                    )
+                    .await
+                {
+                    warn!(error = %e, asset_id = %frame.asset_id, "book replace failed");
                 }
             }
             WsEvent::PriceChange(pc) => {

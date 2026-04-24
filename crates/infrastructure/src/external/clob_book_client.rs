@@ -62,7 +62,13 @@ impl ClobBookClient {
             .tick_size
             .or(body.min_tick_size)
             .and_then(|s| s.parse::<Decimal>().ok())
-            .unwrap_or(dec!(0.01));
+            .unwrap_or_else(|| {
+                warn!(
+                    token_id,
+                    "no tick_size in /book response — defaulting to 0.01"
+                );
+                dec!(0.01)
+            });
 
         Ok(Some(OrderBookSnapshot {
             asset_id: token_id.to_string(),

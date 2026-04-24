@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use dashmap::DashMap;
+use dashmap::DashSet;
 use infrastructure::external::{MarketWsClient, ShardHandle, ShardMutation};
 use infrastructure::redis_store::BookRepository;
 use tokio::sync::mpsc;
@@ -12,7 +12,6 @@ use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
 use super::apply::consume_shard;
-use super::manager::MarketMeta;
 
 pub(super) struct Shard {
     pub id: usize,
@@ -23,7 +22,7 @@ pub(super) struct Shard {
 pub(super) struct ShardPool {
     ws: Arc<MarketWsClient>,
     repo: BookRepository,
-    index: Arc<DashMap<String, MarketMeta>>,
+    index: Arc<DashSet<String>>,
     shutdown: CancellationToken,
     shard_size: usize,
     shards: Vec<Shard>,
@@ -34,7 +33,7 @@ impl ShardPool {
     pub fn new(
         ws: Arc<MarketWsClient>,
         repo: BookRepository,
-        index: Arc<DashMap<String, MarketMeta>>,
+        index: Arc<DashSet<String>>,
         shutdown: CancellationToken,
         shard_size: usize,
     ) -> Self {

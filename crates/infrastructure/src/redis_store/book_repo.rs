@@ -81,6 +81,78 @@ impl BookRepository {
         Ok(())
     }
 
+    /// Replace the level fields (`bid:*` / `ask:*`) for `asset_id` atomically
+    /// while preserving every `meta:*` field — notably `tick_size`. This is the
+    /// WS `Book`-frame path, distinct from `upsert_snapshot`, which is the
+    /// initialization path (REST prefetch) and rewrites the entire hash.
+    ///
+    /// Keeping tick_size out of the WS write is what lets `MarketMeta` drop the
+    /// field altogether: the WS event no longer needs an in-memory cache of a
+    /// value only CLOB `/book` and `tick_size_change` frames are authoritative
+    /// for.
+    ///
+    /// Two round-trips: one `HKEYS` to learn which level fields exist, then an
+    /// atomic pipeline that `HDEL`s the stale levels, `HSET`s the new levels
+    /// and timestamp/hash, and refreshes the TTL. Events for a given asset are
+    /// processed sequentially by a single shard consumer, so the two-trip
+    /// sequence cannot race against another writer for the same asset.
+    pub async fn replace_book_levels(
+        &self,
+        asset_id: &str,
+        bids: &[OrderBookLevel],
+        asks: &[OrderBookLevel],
+        hash: Option<&str>,
+        timestamp_ms: i64,
+    ) -> InfraResult<()> {
+        let key = key_book(asset_id);
+        let mut conn = self.conn.clone();
+
+        let existing_fields: Vec<String> =
+            redis::cmd("HKEYS").arg(&key).query_async(&mut conn).await?;
+        let stale_level_fields: Vec<String> = existing_fields
+            .into_iter()
+            .filter(|f| f.starts_with("bid:") || f.starts_with("ask:"))
+            .collect();
+
+        let mut pipe = redis::pipe();
+        pipe.atomic();
+
+        if !stale_level_fields.is_empty() {
+            let hdel = pipe.cmd("HDEL").arg(&key);
+            for f in &stale_level_fields {
+                hdel.arg(f);
+            }
+            hdel.ignore();
+        }
+
+        if !bids.is_empty() || !asks.is_empty() {
+            let hset = pipe.cmd("HSET").arg(&key);
+            for level in bids {
+                hset.arg(field_bid(&level.price)).arg(level.size.to_string());
+            }
+            for level in asks {
+                hset.arg(field_ask(&level.price)).arg(level.size.to_string());
+            }
+            hset.ignore();
+        }
+
+        let meta_hset = pipe
+            .cmd("HSET")
+            .arg(&key)
+            .arg(META_TIMESTAMP)
+            .arg(timestamp_ms.to_string());
+        if let Some(h) = hash {
+            meta_hset.arg(META_HASH).arg(h);
+        }
+        meta_hset.ignore();
+
+        pipe.cmd("EXPIRE").arg(&key).arg(self.ttl_secs).ignore();
+        pipe.cmd("SADD").arg(key_active_set()).arg(asset_id).ignore();
+
+        pipe.query_async::<()>(&mut conn).await?;
+        Ok(())
+    }
+
     /// A single side-level delta plus a timestamp/hash bump.
     pub async fn apply_price_change(
         &self,

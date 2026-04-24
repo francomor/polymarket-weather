@@ -61,18 +61,29 @@ captures live and imminent markets and excludes next-week noise.
 ## REST snapshot before WebSocket subscribe
 
 For each new token we `GET /book?token_id=…` and write the result into Redis
-*before* subscribing on the WebSocket. Two reasons:
+*before* subscribing on the WebSocket via `upsert_snapshot` — the full-hash
+initialization write (levels + meta: market / outcome / neg_risk / tick_size
+/ hash / timestamp). Two reasons:
 
 1. **Cold-start coverage.** Any consumer reading Redis between "we decided to
    track this market" and "first WS frame arrived" gets a sane snapshot
    instead of an empty key.
-2. **Simpler invariants.** Code that reads Redis can rely on "if a key
-   exists, it has been seeded by a full snapshot." Deltas are never applied
-   to an empty key.
+2. **Single source of truth for tick_size.** `tick_size` is not on Gamma and
+   is not on WS `Book` frames — CLOB `/book` is the only place it appears.
+   Writing it once here, on discovery, means the rest of the system can
+   treat Redis as authoritative.
 
-The WebSocket is subscribed with `initial_dump: true`, which also pushes a
-full `book` event on subscribe. That event overwrites our REST snapshot — one
-extra `DEL + HSET` per new market per cycle.
+The WebSocket is subscribed with `initial_dump: true`, which pushes a full
+`book` event on subscribe. That event goes through `replace_book_levels`,
+not `upsert_snapshot`: it replaces only the `bid:*`/`ask:*` fields and
+touches `meta:timestamp` / `meta:hash`. It does **not** rewrite
+`meta:tick_size` or the other static meta — those survive untouched across
+every WS full-book dump and every reconnect.
+
+`tick_size` updates mid-session flow through `WsEvent::TickSizeChange`
+→ `apply_tick_size_change`, which writes just `meta:tick_size` +
+`meta:timestamp`. No in-memory cache is kept, so there is nothing to get
+stale.
 
 ## WebSocket sharding
 
@@ -137,12 +148,19 @@ asks ascending) — the only place a sort needs to happen.
 
 ## Consumer context: the market index
 
-`price_change`, `last_trade_price`, and `tick_size_change` frames carry only
-an `asset_id`. The collector owns a `DashMap<asset_id, MarketMeta>`
-populated by discovery *before* any subscribe is issued. This ordering is
-load-bearing: subscribing first would leave early events without context.
-The index is the only in-memory state of note; it rebuilds cheaply on
-restart from the next discovery cycle, so persistence is unnecessary.
+WS frames carry only an `asset_id`, so the consumer needs a way to decide
+whether to apply or drop them. The collector owns a `DashSet<String>` of
+subscribed asset_ids — pure membership, no metadata. Discovery inserts into
+the set *before* issuing the subscribe; without that order, early frames
+could land before the acceptance check is populated and get dropped.
+
+Why a set and not a map? All per-asset book metadata (condition_id, outcome,
+neg_risk, tick_size) lives in Redis — seeded once by the REST prefetch, and
+updated in place by `tick_size_change` frames. The WS `Book` handler uses
+`replace_book_levels`, which never overwrites those fields, so there is no
+"current tick_size" to cache in memory and no sync bug to guard against. The
+index is the only in-memory state of note; it rebuilds cheaply on restart
+from the next discovery cycle, so persistence is unnecessary.
 
 ## Failure handling
 

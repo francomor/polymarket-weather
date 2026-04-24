@@ -108,8 +108,7 @@ Env:
 - `REDIS_URL` — same default as the read-only consumer.
 
 The Rust `order-api` must already be running and healthy. It owns the
-CLOB credentials: `PRIVATE_KEY`, `POLY_API_KEY`, `POLY_PASSPHRASE`,
-`POLY_API_SECRET`, optionally `POLY_FUNDER_ADDRESS` and
+CLOB credentials: `PRIVATE_KEY`, optionally `POLY_FUNDER_ADDRESS` and
 `POLY_SIGNATURE_TYPE`. Set those via `.env` (see `../.env.example`) and
 start the stack with `docker compose up -d --build` from the repo root.
 

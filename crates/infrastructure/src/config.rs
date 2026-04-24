@@ -1,7 +1,7 @@
 //! Layered configuration: `config/default.toml` → env vars.
 //!
-//! Secrets (PRIVATE_KEY, POLY_API_KEY, POLY_PASSPHRASE, POLY_API_SECRET) come
-//! exclusively from the environment and are never written to disk.
+//! Secrets (PRIVATE_KEY) come exclusively from the environment and are never
+//! written to disk.
 
 use serde::Deserialize;
 
@@ -44,12 +44,6 @@ pub struct Settings {
     // ── Polymarket credentials (from env only) ──────────────────────
     #[serde(default)]
     pub private_key: String,
-    #[serde(default)]
-    pub poly_api_key: String,
-    #[serde(default)]
-    pub poly_passphrase: String,
-    #[serde(default)]
-    pub poly_api_secret: String,
     #[serde(default)]
     pub poly_funder_address: String,
     #[serde(default)]

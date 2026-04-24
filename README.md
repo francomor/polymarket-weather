@@ -40,4 +40,6 @@ and `post_only`.
 
 - [`doc/collector.md`](doc/collector.md) — architecture + trade-offs
 - [`doc/order-api.md`](doc/order-api.md) — architecture + trade-offs
+- [`doc/redis-schema.md`](doc/redis-schema.md) — Redis key/hash layout
+- [`src_py/README.md`](src_py/README.md) — Python reference consumer that reads the Redis schema
 - [`CLAUDE.md`](CLAUDE.md) — invariants to know before editing

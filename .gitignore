@@ -5,3 +5,13 @@
 .DS_Store
 .idea
 .vscode
+
+# Python (src_py)
+src_py/.venv/
+src_py/dist/
+src_py/build/
+src_py/**/__pycache__/
+src_py/**/*.pyc
+src_py/.pytest_cache/
+src_py/.ruff_cache/
+src_py/*.egg-info/

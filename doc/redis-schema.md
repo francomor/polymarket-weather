@@ -182,3 +182,10 @@ oferta de venta arriba).
   órdenes (markets negative-risk tienen lógica propia de settlement).
 - **Prefijo versionado (`pm:book:v1:`)**: si hace falta romper compatibilidad
   del schema, se sube a `v2` sin pisar los datos viejos.
+
+## Example Python consumer
+
+Ver [`src_py/`](../src_py/README.md) — script de referencia que enumera
+`pm:book:v1:active`, reconstruye cada order book (sorteando en lectura),
+agrupa por `condition_id`, y lo imprime. Útil como punto de partida para
+integraciones Python desde afuera del stack Rust.

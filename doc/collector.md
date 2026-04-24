@@ -85,6 +85,23 @@ every WS full-book dump and every reconnect.
 `meta:timestamp`. No in-memory cache is kept, so there is nothing to get
 stale.
 
+### `/book` 404s on discovery are expected
+
+Gamma's weather tag is broader than "has a live order book right now." A
+cycle that discovers 1764 tokens will typically see a subset return 404
+from CLOB `/book` — those are tokens whose markets are listed but not yet
+funded, resolved, or otherwise inactive on the CLOB side.
+
+`ClobBookClient::get_book` treats any non-200 as "no snapshot available":
+it logs a `warn!` and returns `Ok(None)`. `SyncCycle::run_once` then skips
+the Redis upsert for that token but still inserts it into the index and
+subscribes it on the WebSocket. If the book becomes active later, the
+first WS `book` frame populates Redis via `replace_book_levels` and the
+token is indistinguishable from one that had a snapshot on day one.
+
+The warning is informational, not an error. The noise scales with the
+fraction of the weather tag that is dormant on any given day.
+
 ## WebSocket sharding
 
 One TCP/TLS connection per ~50 asset subscriptions (`WS_SHARD_SIZE`). Three

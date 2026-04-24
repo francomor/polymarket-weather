@@ -1,0 +1,60 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: polymarket-weather-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - "512mb"
+      - --maxmemory-policy
+      - "allkeys-lru"
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  collector:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: collector
+    image: polymarket-weather-collector:latest
+    container_name: polymarket-weather-collector
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Override host-facing defaults so the binary reaches the compose network.
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  order-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: order-api
+    image: polymarket-weather-order-api:latest
+    container_name: polymarket-weather-order-api
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      ORDER_API_BIND: 0.0.0.0:8080
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "8080:8080"
+    depends_on:
+      redis:
+        condition: service_healthy

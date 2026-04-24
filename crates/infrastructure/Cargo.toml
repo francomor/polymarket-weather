@@ -1,0 +1,39 @@
+[package]
+name = "infrastructure"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+tokio.workspace = true
+tokio-util.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+
+serde.workspace = true
+serde_json.workspace = true
+
+reqwest.workspace = true
+tokio-tungstenite.workspace = true
+url.workspace = true
+
+config.workspace = true
+dotenvy.workspace = true
+
+thiserror.workspace = true
+anyhow.workspace = true
+
+tracing.workspace = true
+
+chrono.workspace = true
+rust_decimal.workspace = true
+rust_decimal_macros.workspace = true
+
+redis.workspace = true
+
+polymarket-client-sdk.workspace = true
+k256.workspace = true
+
+domain.workspace = true
+shared.workspace = true

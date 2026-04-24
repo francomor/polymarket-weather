@@ -1,0 +1,15 @@
+clob_http_url = "https://clob.polymarket.com"
+gamma_api_url = "https://gamma-api.polymarket.com"
+clob_ws_url = "wss://ws-subscriptions-clob.polymarket.com/ws/market"
+
+redis_url = "redis://127.0.0.1:6379"
+
+discovery_interval_secs = 300
+ws_shard_size = 50
+book_ttl_secs = 600
+
+order_api_bind = "0.0.0.0:8080"
+order_api_max_parallelism = 64
+
+poly_signature_type = 0
+log_format = "pretty"

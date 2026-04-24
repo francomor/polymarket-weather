@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Read-only Python consumer of the polymarket-weather Redis book schema."
 requires-python = ">=3.12"
 dependencies = [
+    "httpx>=0.27,<0.28",
     "pydantic>=2.7,<3",
     "redis>=5.0,<6",
 ]

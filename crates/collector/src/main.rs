@@ -2,6 +2,7 @@
 //! CLOB order book for every Polymarket weather market ending today or tomorrow.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Context;
 use application::WeatherSyncManager;
@@ -63,6 +64,19 @@ async fn main() -> anyhow::Result<()> {
         }
         info!("ctrl+c received; shutting down");
         cancel.cancel();
+    });
+
+    let heartbeat_cancel = shutdown.clone();
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_secs(60));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        ticker.tick().await;
+        loop {
+            tokio::select! {
+                _ = ticker.tick() => info!("collector heartbeat"),
+                _ = heartbeat_cancel.cancelled() => break,
+            }
+        }
     });
 
     manager.run(shutdown).await?;

@@ -3,6 +3,7 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Context;
 use application::OrderFanout;
@@ -59,6 +60,16 @@ async fn main() -> anyhow::Result<()> {
     let addr: SocketAddr = settings.order_api_bind.parse()?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     info!(%addr, "order-api listening");
+
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_secs(60));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        ticker.tick().await;
+        loop {
+            ticker.tick().await;
+            info!("order-api heartbeat");
+        }
+    });
 
     axum::serve(listener, app)
         .with_graceful_shutdown(async {

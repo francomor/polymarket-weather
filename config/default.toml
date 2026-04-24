@@ -6,6 +6,8 @@ redis_url = "redis://127.0.0.1:6379"
 
 discovery_interval_secs = 300
 ws_shard_size = 50
+# Max parallel REST /book prefetches per discovery cycle.
+snapshot_concurrency = 10
 book_ttl_secs = 600
 gamma_limit = 500
 

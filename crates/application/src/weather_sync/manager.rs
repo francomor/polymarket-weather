@@ -18,8 +18,6 @@ use crate::error::AppResult;
 
 use super::shard_pool::ShardPool;
 
-const SNAPSHOT_CONCURRENCY: usize = 10;
-
 /// Per-asset context needed to interpret incoming WS events.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct MarketMeta {
@@ -57,6 +55,7 @@ pub struct WeatherSyncManager {
     ws: Arc<MarketWsClient>,
     repo: BookRepository,
     shard_size: usize,
+    snapshot_concurrency: usize,
     discovery_interval: Duration,
 }
 
@@ -67,6 +66,7 @@ impl WeatherSyncManager {
         ws: Arc<MarketWsClient>,
         repo: BookRepository,
         shard_size: usize,
+        snapshot_concurrency: usize,
         discovery_interval_secs: u64,
     ) -> Self {
         Self {
@@ -75,6 +75,7 @@ impl WeatherSyncManager {
             ws,
             repo,
             shard_size,
+            snapshot_concurrency,
             discovery_interval: Duration::from_secs(discovery_interval_secs),
         }
     }
@@ -88,6 +89,7 @@ impl WeatherSyncManager {
             repo: self.repo.clone(),
             index: index.clone(),
             pool: ShardPool::new(self.ws, self.repo, index, shutdown.clone(), self.shard_size),
+            snapshot_concurrency: self.snapshot_concurrency,
         };
 
         let mut ticker = tokio::time::interval(self.discovery_interval);
@@ -115,6 +117,7 @@ struct SyncCycle {
     repo: BookRepository,
     index: Arc<DashMap<String, MarketMeta>>,
     pool: ShardPool,
+    snapshot_concurrency: usize,
 }
 
 impl SyncCycle {
@@ -180,7 +183,7 @@ impl SyncCycle {
                 }
             }
         }))
-        .buffer_unordered(SNAPSHOT_CONCURRENCY)
+        .buffer_unordered(self.snapshot_concurrency)
         .for_each(|_| async {})
         .await;
 

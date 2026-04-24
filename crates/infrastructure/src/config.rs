@@ -26,6 +26,8 @@ pub struct Settings {
     pub discovery_interval_secs: u64,
     #[serde(default = "default_ws_shard_size")]
     pub ws_shard_size: usize,
+    #[serde(default = "default_snapshot_concurrency")]
+    pub snapshot_concurrency: usize,
     #[serde(default = "default_book_ttl")]
     pub book_ttl_secs: u64,
     #[serde(default = "default_gamma_limit")]
@@ -73,6 +75,9 @@ fn default_discovery_interval() -> u64 {
 }
 fn default_ws_shard_size() -> usize {
     50
+}
+fn default_snapshot_concurrency() -> usize {
+    10
 }
 fn default_book_ttl() -> u64 {
     600

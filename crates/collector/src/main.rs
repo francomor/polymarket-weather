@@ -25,6 +25,7 @@ async fn main() -> anyhow::Result<()> {
         ws = %settings.clob_ws_url,
         redis = %settings.redis_url,
         shard_size = settings.ws_shard_size,
+        snapshot_concurrency = settings.snapshot_concurrency,
         interval_secs = settings.discovery_interval_secs,
         "collector starting"
     );
@@ -48,6 +49,7 @@ async fn main() -> anyhow::Result<()> {
         ws,
         repo,
         settings.ws_shard_size,
+        settings.snapshot_concurrency,
         settings.discovery_interval_secs,
     );
 

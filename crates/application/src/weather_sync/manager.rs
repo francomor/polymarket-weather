@@ -10,7 +10,7 @@ use infrastructure::external::clob_book_client::SnapshotContext;
 use infrastructure::external::{ClobBookClient, GammaClient, MarketWsClient};
 use infrastructure::redis_store::BookRepository;
 use tokio_util::sync::CancellationToken;
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 use crate::error::AppResult;
 
@@ -170,11 +170,12 @@ impl SyncCycle {
                     neg_risk: binding.neg_risk,
                 };
                 match books.get_book(&id, ctx, timestamp_ms).await {
-                    Ok(Some(snapshot)) => {
-                        if let Err(e) = repo.upsert_snapshot(&snapshot).await {
+                    Ok(Some(snapshot)) => match repo.upsert_snapshot(&snapshot).await {
+                        Ok(()) => debug!(asset_id = %id, "redis: initial snapshot upserted"),
+                        Err(e) => {
                             warn!(error = %e, asset_id = %id, "initial snapshot upsert failed");
                         }
-                    }
+                    },
                     Ok(None) => {}
                     Err(e) => warn!(error = %e, asset_id = %id, "initial /book fetch failed"),
                 }

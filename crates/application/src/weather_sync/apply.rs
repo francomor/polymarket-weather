@@ -34,7 +34,7 @@ pub(super) async fn consume_shard(
 
                 let bids = frame.parsed_bids();
                 let asks = frame.parsed_asks();
-                if let Err(e) = repo
+                match repo
                     .replace_book_levels(
                         &frame.asset_id,
                         &bids,
@@ -44,7 +44,17 @@ pub(super) async fn consume_shard(
                     )
                     .await
                 {
-                    warn!(error = %e, asset_id = %frame.asset_id, "book replace failed");
+                    Ok(()) => debug!(
+                        asset_id = %frame.asset_id,
+                        shard = shard_id,
+                        bids = bids.len(),
+                        asks = asks.len(),
+                        hash = frame.hash.as_deref().unwrap_or(""),
+                        "redis: book levels replaced"
+                    ),
+                    Err(e) => {
+                        warn!(error = %e, asset_id = %frame.asset_id, "book replace failed");
+                    }
                 }
             }
             WsEvent::PriceChange(pc) => {
@@ -55,18 +65,34 @@ pub(super) async fn consume_shard(
             }
             WsEvent::LastTradePrice(lt) => {
                 if let Ok(price) = lt.price.parse::<Decimal>() {
-                    if let Err(e) = repo.apply_last_trade(&lt.asset_id, price, lt.timestamp_ms()).await {
-                        warn!(error = %e, asset_id = %lt.asset_id, "last-trade apply failed");
+                    match repo.apply_last_trade(&lt.asset_id, price, lt.timestamp_ms()).await {
+                        Ok(()) => debug!(
+                            asset_id = %lt.asset_id,
+                            price = %price,
+                            shard = shard_id,
+                            "redis: last trade updated"
+                        ),
+                        Err(e) => {
+                            warn!(error = %e, asset_id = %lt.asset_id, "last-trade apply failed");
+                        }
                     }
                 }
             }
             WsEvent::TickSizeChange(ts_ev) => {
                 if let Ok(new_tick) = ts_ev.new_tick_size.parse::<Decimal>() {
-                    if let Err(e) = repo
+                    match repo
                         .apply_tick_size_change(&ts_ev.asset_id, new_tick, ts_ev.timestamp_ms())
                         .await
                     {
-                        warn!(error = %e, asset_id = %ts_ev.asset_id, "tick-size apply failed");
+                        Ok(()) => debug!(
+                            asset_id = %ts_ev.asset_id,
+                            new_tick = %new_tick,
+                            shard = shard_id,
+                            "redis: tick size updated"
+                        ),
+                        Err(e) => {
+                            warn!(error = %e, asset_id = %ts_ev.asset_id, "tick-size apply failed");
+                        }
                     }
                 }
             }
@@ -89,10 +115,19 @@ async fn apply_price_change(repo: &BookRepository, inner: PriceChangeInner, time
             return;
         }
     };
-    if let Err(e) = repo
+    match repo
         .apply_price_change(&inner.asset_id, side, price, size, inner.hash.as_deref(), timestamp_ms)
         .await
     {
-        warn!(error = %e, asset_id = %inner.asset_id, "price-change apply failed");
+        Ok(()) => debug!(
+            asset_id = %inner.asset_id,
+            side = ?side,
+            price = %price,
+            size = %size,
+            "redis: price change applied"
+        ),
+        Err(e) => {
+            warn!(error = %e, asset_id = %inner.asset_id, "price-change apply failed");
+        }
     }
 }

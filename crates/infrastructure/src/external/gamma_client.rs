@@ -11,21 +11,22 @@ use tracing::{debug, warn};
 use crate::error::{InfraError, InfraResult};
 
 const WEATHER_TAG_SLUG: &str = "weather";
-const DEFAULT_LIMIT: u32 = 500;
 
 pub struct GammaClient {
     http: reqwest::Client,
     base_url: String,
+    limit: u32,
 }
 
 impl GammaClient {
-    pub fn new(base_url: impl Into<String>) -> InfraResult<Self> {
+    pub fn new(base_url: impl Into<String>, limit: u32) -> InfraResult<Self> {
         let http = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(15))
             .build()?;
         Ok(Self {
             http,
             base_url: base_url.into().trim_end_matches('/').to_string(),
+            limit,
         })
     }
 
@@ -54,7 +55,7 @@ impl GammaClient {
                 ("archived", "false"),
                 ("end_date_min", start_str.as_str()),
                 ("end_date_max", end_str.as_str()),
-                ("limit", DEFAULT_LIMIT.to_string().as_str()),
+                ("limit", self.limit.to_string().as_str()),
             ])
             .send()
             .await?

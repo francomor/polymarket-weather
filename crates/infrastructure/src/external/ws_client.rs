@@ -158,7 +158,8 @@ async fn shard_loop(
                             for id in &ids { assets.remove(id); }
                             let msg = json!({
                                 "operation": "unsubscribe",
-                                "assets_ids": ids
+                                "assets_ids": ids,
+                                "type": "market"
                             }).to_string();
                             if write.send(Message::Text(msg.into())).await.is_err() {
                                 break;

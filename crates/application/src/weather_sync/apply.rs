@@ -18,6 +18,14 @@ use rust_decimal::Decimal;
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
 
+fn accepted(index: &DashSet<String>, asset_id: &str, shard_id: usize, kind: &str) -> bool {
+    if index.contains(asset_id) {
+        return true;
+    }
+    debug!(asset_id, shard = shard_id, kind, "frame for unknown asset — skipped");
+    false
+}
+
 pub(super) async fn consume_shard(
     shard_id: usize,
     mut events: mpsc::Receiver<WsEvent>,
@@ -27,8 +35,7 @@ pub(super) async fn consume_shard(
     while let Some(event) = events.recv().await {
         match event {
             WsEvent::Book(frame) => {
-                if !index.contains(&frame.asset_id) {
-                    debug!(asset_id = %frame.asset_id, shard = shard_id, "book for unknown asset — skipped");
+                if !accepted(&index, &frame.asset_id, shard_id, "book") {
                     continue;
                 }
 
@@ -60,10 +67,16 @@ pub(super) async fn consume_shard(
             WsEvent::PriceChange(pc) => {
                 let ts = pc.timestamp_ms();
                 for inner in pc.price_changes {
+                    if !accepted(&index, &inner.asset_id, shard_id, "price_change") {
+                        continue;
+                    }
                     apply_price_change(&repo, inner, ts).await;
                 }
             }
             WsEvent::LastTradePrice(lt) => {
+                if !accepted(&index, &lt.asset_id, shard_id, "last_trade_price") {
+                    continue;
+                }
                 if let Ok(price) = lt.price.parse::<Decimal>() {
                     match repo.apply_last_trade(&lt.asset_id, price, lt.timestamp_ms()).await {
                         Ok(()) => debug!(
@@ -79,6 +92,9 @@ pub(super) async fn consume_shard(
                 }
             }
             WsEvent::TickSizeChange(ts_ev) => {
+                if !accepted(&index, &ts_ev.asset_id, shard_id, "tick_size_change") {
+                    continue;
+                }
                 if let Ok(new_tick) = ts_ev.new_tick_size.parse::<Decimal>() {
                     match repo
                         .apply_tick_size_change(&ts_ev.asset_id, new_tick, ts_ev.timestamp_ms())
@@ -129,5 +145,30 @@ async fn apply_price_change(repo: &BookRepository, inner: PriceChangeInner, time
         Err(e) => {
             warn!(error = %e, asset_id = %inner.asset_id, "price-change apply failed");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepted_returns_true_for_indexed_asset() {
+        let index = DashSet::new();
+        index.insert("abc".to_string());
+        assert!(accepted(&index, "abc", 0, "book"));
+    }
+
+    #[test]
+    fn accepted_returns_false_for_missing_asset() {
+        let index = DashSet::new();
+        index.insert("abc".to_string());
+        assert!(!accepted(&index, "xyz", 0, "price_change"));
+    }
+
+    #[test]
+    fn accepted_empty_index_rejects_all() {
+        let index = DashSet::new();
+        assert!(!accepted(&index, "abc", 0, "last_trade_price"));
     }
 }
